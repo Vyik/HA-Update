@@ -127,3 +127,19 @@ class RegistryClient:
             resp.raise_for_status()
             data = await resp.json(content_type=None)
         return data.get("token") or data.get("access_token")
+
+    async def get_published(self, ref: str) -> str | None:
+        """Date de publication du tag (Docker Hub uniquement), format ISO."""
+        image = parse_image_ref(ref)
+        if image.pinned or image.registry != "registry-1.docker.io":
+            return None
+        url = f"https://hub.docker.com/v2/repositories/{image.repository}/tags/{image.tag}"
+        try:
+            async with self._session.get(url, timeout=_TIMEOUT) as resp:
+                if resp.status != 200:
+                    return None
+                data = await resp.json(content_type=None)
+        except (aiohttp.ClientError, TimeoutError) as err:
+            _LOGGER.debug("Date de publication indisponible pour %s : %s", ref, err)
+            return None
+        return data.get("tag_last_pushed") or data.get("last_updated")

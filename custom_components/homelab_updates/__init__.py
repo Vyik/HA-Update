@@ -8,10 +8,11 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN, SERVICE_REFRESH
-from .coordinator import HomelabCoordinator
+from .coordinator import HomelabCoordinator, since_store_key
 from .panel import async_register_dashboard, async_unregister_dashboard
 
 PLATFORMS = [Platform.UPDATE, Platform.SENSOR]
@@ -51,6 +52,7 @@ async def _async_reload(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Retire le tableau de bord quand la dernière source est supprimée."""
+    """Nettoie l'historique et retire le tableau de bord avec la dernière source."""
+    await Store(hass, 1, since_store_key(entry.entry_id)).async_remove()
     if not [e for e in hass.config_entries.async_entries(DOMAIN) if e.entry_id != entry.entry_id]:
         async_unregister_dashboard(hass)

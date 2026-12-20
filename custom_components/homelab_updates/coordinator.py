@@ -17,7 +17,9 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_API_KEY,
@@ -80,9 +82,44 @@ class HomelabCoordinator(DataUpdateCoordinator[dict[str, UpdateItem]]):
         )
         self.source_type: str = entry.data[CONF_SOURCE_TYPE]
         self.source = create_source(hass, dict(entry.data))
+        self._store: Store[dict[str, str]] = Store(hass, 1, since_store_key(entry.entry_id))
+        self._since: dict[str, str] | None = None
 
     async def _async_update_data(self) -> dict[str, UpdateItem]:
         try:
-            return await self.source.fetch()
+            items = await self.source.fetch()
         except SourceError as err:
             raise UpdateFailed(str(err)) from err
+        await self._track_since(items)
+        return items
+
+    async def _track_since(self, items: dict[str, UpdateItem]) -> None:
+        """Mémorise (même après redémarrage) depuis quand chaque mise à jour est en attente."""
+        if self._since is None:
+            self._since = await self._store.async_load() or {}
+        now = dt_util.utcnow().isoformat()
+        changed = False
+        for key, item in items.items():
+            if item.has_update:
+                if key not in self._since:
+                    self._since[key] = now
+                    changed = True
+                detected = self._since[key]
+                published = item.attrs.get("published")
+                item.attrs["detected_since"] = detected
+                item.attrs["update_since"] = _earliest(detected, published)
+            elif key in self._since:
+                del self._since[key]
+                changed = True
+        if changed:
+            data = dict(self._since)
+            self._store.async_delay_save(lambda: data, 10)
+
+
+def since_store_key(entry_id: str) -> str:
+    return f"{DOMAIN}.{entry_id}.since"
+
+
+def _earliest(*dates: str | None) -> str | None:
+    parsed = [d for d in (dt_util.parse_datetime(x) for x in dates if x) if d]
+    return min(parsed).isoformat() if parsed else None

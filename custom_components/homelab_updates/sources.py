@@ -7,6 +7,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlparse
 
 import aiohttp
 
@@ -116,7 +117,8 @@ class ProxmoxSource:
                     key=f"pve_{name}", name=f"Proxmox {name}", installed=installed,
                     latest=installed, url=self.web_url,
                     summary="Permission insuffisante pour lister les paquets (voir README).",
-                    attrs={"error": "permission"},
+                    attrs={"error": "permission", "kind": "proxmox", "node": name,
+                           "node_ip": self._host},
                 )
                 continue
 
@@ -132,7 +134,8 @@ class ProxmoxSource:
                 key=f"pve_{name}", name=f"Proxmox {name}", installed=installed,
                 latest=latest, summary=_summary(packages), url=self.web_url,
                 notes=_package_notes(packages, "Paquets à mettre à jour"),
-                attrs={"pending_packages": len(packages), "node": name},
+                attrs={"pending_packages": len(packages), "kind": "proxmox", "node": name,
+                       "node_ip": self._host},
             )
         return items
 
@@ -150,6 +153,7 @@ class PortainerSource:
         self._headers = {"X-API-Key": api_key}
         self._ssl = None if verify_ssl else False
         self._registry = RegistryClient(registry_session)
+        self._published: dict[str, str | None] = {}
 
     async def _get(self, path: str, params: dict[str, str] | None = None) -> Any:
         try:
@@ -178,9 +182,11 @@ class PortainerSource:
                 _LOGGER.debug("Environnement %s ignoré : %s", ep.get("Name"), err)
                 continue
 
+            node, node_ip = await self._node_identity(prefix, ep)
             for ctn in containers:
                 try:
-                    item = await self._container_item(prefix, ep, ctn, remote_cache)
+                    item = await self._container_item(prefix, ep, ctn, remote_cache,
+                                                      node, node_ip)
                 except SourceAuthError:
                     raise
                 except Exception as err:  # noqa: BLE001 - un conteneur ne doit pas tout casser
@@ -191,8 +197,21 @@ class PortainerSource:
                     items[item.key] = item
         return items
 
+    async def _node_identity(self, prefix: str, ep: dict) -> tuple[str, str | None]:
+        """Nom d'hôte Docker + IP de l'environnement (socket local → hôte de Portainer)."""
+        try:
+            hostname = (await self._get(f"{prefix}/info")).get("Name")
+        except SourceAuthError:
+            raise
+        except SourceError:
+            hostname = None
+        url = ep.get("URL") or ""
+        ip = urlparse(url).hostname if url.startswith(("tcp://", "http://", "https://")) else None
+        return hostname or ep.get("Name") or "Docker", ip or urlparse(self._url).hostname
+
     async def _container_item(self, prefix: str, ep: dict, ctn: dict,
-                              remote_cache: dict[str, str | None]) -> UpdateItem | None:
+                              remote_cache: dict[str, str | None],
+                              node: str, node_ip: str | None) -> UpdateItem | None:
         name = (ctn.get("Names") or ["?"])[0].lstrip("/")
         details = await self._get(f"{prefix}/containers/{ctn['Id']}/json")
         image_ref = details.get("Config", {}).get("Image") or ctn.get("Image", "")
@@ -226,6 +245,22 @@ class PortainerSource:
         else:
             latest = f"{tag} · {remote[7:19]}"
 
+        published = None
+        if latest != installed:
+            cache_key = f"{image_ref}@{remote}"
+            if cache_key not in self._published:
+                self._published[cache_key] = await self._registry.get_published(image_ref)
+            published = self._published[cache_key]
+
+        net = details.get("NetworkSettings") or {}
+        mode = (details.get("HostConfig") or {}).get("NetworkMode", "")
+        ips = [n.get("IPAddress") for n in (net.get("Networks") or {}).values() if n.get("IPAddress")]
+        ip = node_ip if mode == "host" else (", ".join(ips) or None)
+        ports = sorted({
+            f"{p['PublicPort']}→{p['PrivatePort']}"
+            for p in ctn.get("Ports") or [] if p.get("PublicPort")
+        })
+
         labels = details.get("Config", {}).get("Labels") or {}
         stack = labels.get("com.docker.compose.project")
         version_label = labels.get("org.opencontainers.image.version")
@@ -251,6 +286,12 @@ class PortainerSource:
                 "image_version": version_label,
                 "container_state": ctn.get("State"),
                 "remote_digest": remote,
+                "kind": "docker",
+                "node": node,
+                "node_ip": node_ip,
+                "ip": ip,
+                "ports": ", ".join(ports) or None,
+                "published": published,
             },
         )
 
@@ -292,11 +333,14 @@ class NextcloudSource:
         if update.get("available") and update.get("available_version"):
             latest = str(update["available_version"])
 
+        host = urlparse(self._url).hostname
+        nc_attrs = {"kind": "nextcloud", "node": "Nextcloud", "node_ip": host}
         items = {
             "nextcloud": UpdateItem(
                 key="nextcloud", name="Nextcloud", installed=version, latest=latest,
                 url=f"{self._url}/settings/admin/overview",
                 summary=(f"Nextcloud {latest} disponible" if latest != version else None),
+                attrs=dict(nc_attrs),
             )
         }
 
@@ -312,7 +356,7 @@ class NextcloudSource:
             url=f"{self._url}/settings/apps/updates",
             summary=_summary(packages),
             notes=_package_notes(packages, "Applications à mettre à jour"),
-            attrs={"pending_apps": len(packages)},
+            attrs={"pending_apps": len(packages), **nc_attrs},
         )
         return items
 
@@ -368,6 +412,7 @@ class SshAptSource:
                 reboot = await conn.run(
                     "test -f /var/run/reboot-required && echo yes || echo no", check=False)
                 kernel = (await conn.run("uname -r", check=False)).stdout or ""
+                hostname = ((await conn.run("hostname", check=False)).stdout or "").strip()
         except asyncssh.PermissionDenied as err:
             raise SourceAuthError(f"SSH refusé : {err}") from err
         except (OSError, asyncssh.Error, asyncio.TimeoutError) as err:
@@ -396,6 +441,9 @@ class SshAptSource:
                     "security_updates": security,
                     "reboot_required": reboot_required,
                     "kernel": kernel.strip(),
+                    "kind": "apt",
+                    "node": hostname or self._host,
+                    "node_ip": self._host,
                 },
             )
         }
