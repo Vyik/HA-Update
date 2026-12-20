@@ -36,10 +36,8 @@ views:
               {% if todo | count == 0 %}
               Rien à faire 🎉
               {% else %}
-              | Élément | Installé | Disponible |
-              |---|---|---|
               {% for u in todo -%}
-              | **{{ u.name }}** | {{ u.attributes.installed_version }} | {{ u.attributes.latest_version }} |
+              - 🔔 **{{ u.attributes.title or u.name }}**
               {% endfor %}
               {% endif %}
       - type: grid
@@ -49,8 +47,6 @@ views:
             heading: Tous les éléments surveillés
           - type: markdown
             content: |
-              | | Élément | Installé | Disponible |
-              |---|---|---|---|
               {% for u in states.update | sort(attribute='name') -%}
-              | {{ '🔔' if u.state == 'on' else ('✅' if u.state == 'off' else '⚠️') }} | {{ u.name }} | {{ u.attributes.installed_version }} | {{ u.attributes.latest_version }} |
+              - {{ '🔔' if u.state == 'on' else ('✅' if u.state == 'off' else '⚠️') }} {{ u.attributes.title or u.name }}
               {% endfor %}
