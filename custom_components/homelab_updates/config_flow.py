@@ -82,6 +82,16 @@ SCHEMAS = {
 }
 
 
+def _normalize_host(data: dict[str, Any]) -> None:
+    """Accepte « 192.168.1.10 », « https://192.168.1.10:8006/ », « pve.lan:8006 »…"""
+    raw = str(data[CONF_HOST]).strip()
+    parsed = urlparse(raw if "://" in raw else f"//{raw}")
+    if parsed.hostname:
+        data[CONF_HOST] = parsed.hostname
+        if parsed.port:
+            data[CONF_PORT] = parsed.port
+
+
 def _identity(kind: str, data: dict[str, Any]) -> str:
     if CONF_URL in data:
         return urlparse(data[CONF_URL]).netloc or data[CONF_URL]
@@ -100,6 +110,8 @@ class HomelabUpdatesConfigFlow(ConfigFlow, domain=DOMAIN):
             data = {**user_input, CONF_SOURCE_TYPE: kind}
             if CONF_PORT in data:
                 data[CONF_PORT] = int(data[CONF_PORT])
+            if CONF_HOST in data:
+                _normalize_host(data)
             if CONF_URL in data:
                 data[CONF_URL] = data[CONF_URL].rstrip("/")
             ident = _identity(kind, data)

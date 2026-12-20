@@ -12,6 +12,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN, SERVICE_REFRESH
 from .coordinator import HomelabCoordinator
+from .panel import async_register_dashboard, async_unregister_dashboard
 
 PLATFORMS = [Platform.UPDATE, Platform.SENSOR]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -28,6 +29,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         await asyncio.gather(*(c.async_request_refresh() for c in coordinators))
 
     hass.services.async_register(DOMAIN, SERVICE_REFRESH, _refresh)
+    async_register_dashboard(hass)
     return True
 
 
@@ -46,3 +48,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def _async_reload(hass: HomeAssistant, entry: ConfigEntry) -> None:
     await hass.config_entries.async_reload(entry.entry_id)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Retire le tableau de bord quand la dernière source est supprimée."""
+    if not [e for e in hass.config_entries.async_entries(DOMAIN) if e.entry_id != entry.entry_id]:
+        async_unregister_dashboard(hass)

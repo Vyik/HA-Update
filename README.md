@@ -53,8 +53,8 @@ sudo adduser --disabled-password hass-check   # puis ajouter la clé publique da
 La clé de l'hôte SSH n'est pas vérifiée : à réserver au réseau local.
 
 ## Dashboard
-Fichier `dashboard/mises-a-jour.yaml` : **Paramètres → Tableaux de bord → Ajouter un tableau de bord** (à partir de zéro) → ✏️ → ⋮ → **Éditeur de configuration brute** → coller.
-Il affiche toutes les entités `update.*` (Homelab Updates + HAOS) avec un bouton « Vérifier maintenant » (service `homelab_updates.refresh`).
+Créé **automatiquement** : dès qu'une source est ajoutée, l'entrée **« Mises à jour »** apparaît dans la barre latérale (`/homelab-updates`). Il affiche toutes les entités `update.*` (Homelab Updates + HAOS) et un bouton « Vérifier maintenant » (service `homelab_updates.refresh`).
+Ce tableau est fourni par l'intégration et n'est pas modifiable dans l'interface. Pour le personnaliser, copiez `dashboard/mises-a-jour.yaml` dans un nouveau tableau de bord (✏️ → ⋮ → Éditeur de configuration brute).
 
 ## Notification (exemple d'automatisation)
 ```yaml
