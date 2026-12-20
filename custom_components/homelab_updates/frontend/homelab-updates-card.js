@@ -10,6 +10,12 @@ const KINDS = {
 
 const STORAGE_KEY = "homelab_updates_hidden";
 
+// Logo « général » utilisé quand l'entité n'a pas d'image propre (ex. HA Core, OS, Supervisor).
+// Docker et Linux n'ont pas de logo officiel : on garde leur icône.
+const BRANDS = { ha: "homeassistant", proxmox: "proxmoxve", nextcloud: "nextcloud" };
+const brandLogo = (kind) =>
+  BRANDS[kind] ? `https://brands.home-assistant.io/${BRANDS[kind]}/icon.png` : null;
+
 const esc = (v) =>
   String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -146,7 +152,7 @@ class HomelabUpdatesCard extends HTMLElement {
       state: s.state,
       kind,
       name: a.title || a.friendly_name || s.entity_id,
-      picture: kind === "ha" ? a.entity_picture : null,
+      picture: a.entity_picture || brandLogo(kind),
       since: a.update_since || s.last_changed,
       details,
       groupKey,
@@ -196,7 +202,7 @@ class HomelabUpdatesCard extends HTMLElement {
         ? `<span class="pill err">indisponible</span>`
         : `<span class="pill ok"><ha-icon icon="mdi:check"></ha-icon>à jour</span>`;
       const icon = it.picture
-        ? `<img src="${esc(it.picture)}" alt="">`
+        ? `<img src="${esc(it.picture)}" alt="" data-icon="${KINDS[it.kind].icon}" data-brand="${brandLogo(it.kind) || ""}">`
         : `<ha-icon icon="${KINDS[it.kind].icon}"></ha-icon>`;
       return `
         <div class="row ${on ? "" : "dim"} ${this._edit && hidden ? "masked" : ""}" data-entity="${esc(it.entityId)}" tabindex="0">
@@ -212,7 +218,9 @@ class HomelabUpdatesCard extends HTMLElement {
     const group = (g) => `
       <section class="${this._edit && this._hidden.has(`group:${g.key}`) ? "masked" : ""}">
         <header>
-          <ha-icon class="gico ${g.kind}" icon="${KINDS[g.kind].icon}"></ha-icon>
+          ${brandLogo(g.kind)
+            ? `<img class="gico" src="${brandLogo(g.kind)}" alt="" data-icon="${KINDS[g.kind].icon}">`
+            : `<ha-icon class="gico ${g.kind}" icon="${KINDS[g.kind].icon}"></ha-icon>`}
           <div class="gtxt">
             <div class="gname">${esc(g.name)}</div>
             <div class="gsub">${g.kind === "ha" ? "Core, OS et add-ons" : esc(KINDS[g.kind].label) + (g.sub ? " · " + esc(g.sub) : "")}</div>
@@ -246,6 +254,19 @@ class HomelabUpdatesCard extends HTMLElement {
         ${sorted.length ? sorted.map(group).join("") : `<div class="empty">Rien à mettre à jour 🎉</div>`}
       </ha-card>`;
 
+    this.shadowRoot.querySelectorAll("img[data-icon]").forEach((img) => {
+      img.onerror = () => {
+        const brand = img.dataset.brand;
+        if (brand && img.getAttribute("src") !== brand) {
+          img.setAttribute("src", brand); // 2e essai : logo général
+          return;
+        }
+        const ic = document.createElement("ha-icon");
+        ic.setAttribute("icon", img.dataset.icon);
+        if (img.classList.contains("gico")) ic.className = "gico";
+        img.replaceWith(ic);
+      };
+    });
     const $ = (id) => this.shadowRoot.getElementById(id);
     if ($("toggle")) $("toggle").onclick = () => {
       this._showAll = !this._showAll;
@@ -309,6 +330,7 @@ const STYLE = `
   header { display: flex; align-items: center; gap: 12px; padding: 12px 16px;
            background: var(--secondary-background-color, rgba(127,127,127,.06)); }
   .gico { --mdc-icon-size: 24px; }
+  img.gico { width: 26px; height: 26px; object-fit: contain; }
   .gtxt { flex: 1; min-width: 0; }
   .gname { font-weight: 600; font-size: 15px; color: var(--primary-text-color); }
   .gsub { font-size: 12px; color: var(--secondary-text-color); }
@@ -318,7 +340,7 @@ const STYLE = `
   .row:hover, .row:focus-visible { background: rgba(127,127,127,.08); outline: none; }
   .row.dim .name { color: var(--secondary-text-color); font-weight: 500; }
   .ico { width: 36px; height: 36px; flex: none; border-radius: 10px; display: grid; place-items: center; background: rgba(127,127,127,.12); }
-  .ico img { width: 24px; height: 24px; border-radius: 4px; }
+  .ico img { width: 24px; height: 24px; border-radius: 4px; object-fit: contain; }
   .ico ha-icon { --mdc-icon-size: 22px; }
   .docker { color: #1d91e6; } .proxmox { color: #e57000; } .nextcloud { color: #0082c9; } .apt { color: #d6a100; } .ha { color: #18bcf2; }
   .txt { flex: 1; min-width: 0; }
