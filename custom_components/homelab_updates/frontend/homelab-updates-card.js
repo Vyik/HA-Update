@@ -16,6 +16,43 @@ const BRANDS = { ha: "homeassistant", proxmox: "proxmoxve", nextcloud: "nextclou
 const brandUrl = (domain) => `https://brands.home-assistant.io/${domain}/icon.png`;
 const brandLogo = (kind) => (BRANDS[kind] ? brandUrl(BRANDS[kind]) : null);
 
+// Logos d'applications auto-hébergées (https://github.com/homarr-labs/dashboard-icons)
+const appLogo = (name) => `https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/${name}.png`;
+const APP_ALIASES = {
+  node: "nodejs",
+  postgres: "postgresql",
+  mongo: "mongodb",
+  httpd: "apache",
+  debian: "debian-linux",
+  ubuntu: "ubuntu-linux",
+};
+
+/** Logos candidats pour une image Docker : « stalwartlabs/stalwart:v1 » → stalwart, stalwartlabs. */
+function dockerLogos(image) {
+  const path = String(image || "").split("@")[0].replace(/:[^/]*$/, "").split("/");
+  const name = path[path.length - 1] || "";
+  const ns = path.length > 1 ? path[path.length - 2] : "";
+  const base = name.replace(/-(ce|ee|server|oss|community)$/, "");
+  return [APP_ALIASES[name], name, APP_ALIASES[base], base, ns.includes(".") || ns === "library" ? "" : ns]
+    .filter(Boolean)
+    .map(appLogo); // sinon : icône baleine Docker (bleue, lisible en thème sombre)
+}
+
+/** Logo de l'OS d'une VM Linux, d'après son nom (« Système (Debian GNU/Linux 13) »). */
+function osLogos(text) {
+  const t = String(text || "").toLowerCase();
+  const os = ["debian", "ubuntu", "fedora", "alpine", "rocky", "almalinux", "arch"].find((o) => t.includes(o));
+  return [os && appLogo(APP_ALIASES[os] || os), appLogo("linux")].filter(Boolean);
+}
+
+/** Logos du titre d'un groupe. */
+function groupLogos(kind, sample) {
+  if (kind === "docker") return [];
+  if (kind === "apt") return osLogos(sample);
+  return [brandLogo(kind), appLogo({ proxmox: "proxmox", nextcloud: "nextcloud", ha: "home-assistant" }[kind])]
+    .filter(Boolean);
+}
+
 const esc = (v) =>
   String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -154,11 +191,16 @@ class HomelabUpdatesCard extends HTMLElement {
       state: s.state,
       kind,
       name: a.title || a.friendly_name || s.entity_id,
-      pictures: [
-        a.entity_picture,
-        platform && platform !== "homelab_updates" ? brandUrl(platform) : null,
-        brandLogo(kind),
-      ].filter((u, i, arr) => u && arr.indexOf(u) === i),
+      // Nos propres entités : logo de l'application ; les autres : image de l'entité,
+      // puis logo de son intégration, puis logo Home Assistant.
+      pictures: (kind === "docker"
+        ? dockerLogos(a.image)
+        : kind === "apt"
+        ? osLogos(a.title)
+        : kind !== "ha"
+        ? groupLogos(kind)
+        : [a.entity_picture, platform ? brandUrl(platform) : null, brandLogo("ha")]
+      ).filter((u, i, arr) => u && arr.indexOf(u) === i),
       since: a.update_since || s.last_changed,
       details,
       groupKey,
@@ -177,7 +219,7 @@ class HomelabUpdatesCard extends HTMLElement {
     const groups = new Map();
     for (const it of visible) {
       if (!groups.has(it.groupKey))
-        groups.set(it.groupKey, { key: it.groupKey, name: it.groupName, sub: it.groupSub, kind: it.kind, items: [] });
+        groups.set(it.groupKey, { key: it.groupKey, name: it.groupName, sub: it.groupSub, kind: it.kind, sample: it.name, items: [] });
       groups.get(it.groupKey).items.push(it);
     }
     const sorted = [...groups.values()]
@@ -224,9 +266,12 @@ class HomelabUpdatesCard extends HTMLElement {
     const group = (g) => `
       <section class="${this._edit && this._hidden.has(`group:${g.key}`) ? "masked" : ""}">
         <header>
-          ${brandLogo(g.kind)
-            ? `<img class="gico" src="${brandLogo(g.kind)}" alt="" data-icon="${KINDS[g.kind].icon}">`
-            : `<ha-icon class="gico ${g.kind}" icon="${KINDS[g.kind].icon}"></ha-icon>`}
+          ${(() => {
+            const logos = groupLogos(g.kind, g.sample);
+            return logos.length
+              ? `<img class="gico" src="${esc(logos[0])}" alt="" data-icon="${KINDS[g.kind].icon}" data-next="${esc(logos.slice(1).join(" "))}">`
+              : `<ha-icon class="gico ${g.kind}" icon="${KINDS[g.kind].icon}"></ha-icon>`;
+          })()}
           <div class="gtxt">
             <div class="gname">${esc(g.name)}</div>
             <div class="gsub">${g.kind === "ha" ? "Core, OS, add-ons et intégrations" : esc(KINDS[g.kind].label) + (g.sub ? " · " + esc(g.sub) : "")}</div>
@@ -348,6 +393,7 @@ const STYLE = `
   .row.dim .name { color: var(--secondary-text-color); font-weight: 500; }
   .ico { width: 36px; height: 36px; flex: none; border-radius: 10px; display: grid; place-items: center; background: rgba(127,127,127,.12); }
   .ico img { width: 24px; height: 24px; border-radius: 4px; object-fit: contain; }
+  .ico:has(img) { background: #fff; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
   .ico ha-icon { --mdc-icon-size: 22px; }
   .docker { color: #1d91e6; } .proxmox { color: #e57000; } .nextcloud { color: #0082c9; } .apt { color: #d6a100; } .ha { color: #18bcf2; }
   .txt { flex: 1; min-width: 0; }
