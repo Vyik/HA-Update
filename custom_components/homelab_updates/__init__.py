@@ -10,10 +10,11 @@ from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.loader import async_get_integration
 
 from .const import DOMAIN, SERVICE_REFRESH
 from .coordinator import HomelabCoordinator, since_store_key
-from .panel import async_register_dashboard, async_unregister_dashboard
+from .panel import async_register_card, async_register_dashboard, async_unregister_dashboard
 
 PLATFORMS = [Platform.UPDATE, Platform.SENSOR]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -30,6 +31,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         await asyncio.gather(*(c.async_request_refresh() for c in coordinators))
 
     hass.services.async_register(DOMAIN, SERVICE_REFRESH, _refresh)
+    integration = await async_get_integration(hass, DOMAIN)
+    await async_register_card(hass, str(integration.version))
     async_register_dashboard(hass)
     return True
 

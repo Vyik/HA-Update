@@ -12,6 +12,19 @@ _LOGGER = logging.getLogger(__name__)
 
 URL_PATH = "homelab-updates"
 DASHBOARD_FILE = str(Path(__file__).parent / "dashboard.yaml")
+CARD_FILE = Path(__file__).parent / "frontend" / "homelab-updates-card.js"
+CARD_URL = "/homelab_updates/homelab-updates-card.js"
+
+
+async def async_register_card(hass: HomeAssistant, version: str) -> None:
+    """Sert la carte JS et la charge dans toutes les pages du frontend."""
+    from homeassistant.components.http import StaticPathConfig
+
+    await hass.http.async_register_static_paths(
+        [StaticPathConfig(CARD_URL, str(CARD_FILE), cache_headers=False)]
+    )
+    # ?v= force le navigateur à recharger la carte après une mise à jour du plugin
+    frontend.add_extra_js_url(hass, f"{CARD_URL}?v={version}")
 
 
 def _dashboards(hass: HomeAssistant) -> dict:

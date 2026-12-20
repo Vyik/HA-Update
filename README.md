@@ -53,8 +53,13 @@ sudo adduser --disabled-password hass-check   # puis ajouter la clé publique da
 La clé de l'hôte SSH n'est pas vérifiée : à réserver au réseau local.
 
 ## Dashboard
-Créé **automatiquement** : dès qu'une source est ajoutée, l'entrée **« Mises à jour »** apparaît dans la barre latérale (`/homelab-updates`). Il affiche toutes les entités `update.*` (Homelab Updates + HAOS) et un bouton « Vérifier maintenant » (service `homelab_updates.refresh`).
-Ce tableau est fourni par l'intégration et n'est pas modifiable dans l'interface. Pour le personnaliser, copiez `dashboard/mises-a-jour.yaml` dans un nouveau tableau de bord (✏️ → ⋮ → Éditeur de configuration brute).
+Créé **automatiquement** : l'entrée **« Mises à jour »** apparaît dans la barre latérale (`/homelab-updates`).
+Elle utilise la carte `custom:homelab-updates-card`, fournie et chargée par l'intégration (rien à installer dans HACS) :
+- un bloc par **environnement Docker** (nom Portainer, machine, IP), par **nœud Proxmox**, par **VM Linux**, pour **Nextcloud** et pour **Home Assistant** (Core, OS, add-ons) ;
+- pour chaque conteneur : image, IP, ports, et depuis quand la mise à jour est disponible (🟢 < 7 j, 🟠 < 30 j, 🔴 ≥ 30 j) ;
+- clic sur une ligne → détails et notes de version ; « Tout afficher » montre aussi les éléments à jour ; « Vérifier » relance la vérification.
+
+La carte peut aussi être ajoutée dans n'importe quel tableau de bord (`type: custom:homelab-updates-card`, option `show_all: true`). Exemple : `dashboard/mises-a-jour.yaml`.
 
 ## Notification (exemple d'automatisation)
 ```yaml
