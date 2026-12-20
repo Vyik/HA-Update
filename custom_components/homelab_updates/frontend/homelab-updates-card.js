@@ -8,6 +8,8 @@ const KINDS = {
   ha: { icon: "mdi:home-assistant", label: "Home Assistant" },
 };
 
+const STORAGE_KEY = "homelab_updates_hidden";
+
 const esc = (v) =>
   String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -51,11 +53,52 @@ class HomelabUpdatesCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
+    if (!this._hidden) {
+      this._hidden = new Set();
+      this._loadHidden();
+    }
     const ents = Object.values(hass.states).filter((s) => s.entity_id.startsWith("update."));
-    const sig = ents.map((s) => s.entity_id + s.state + s.last_updated).join("|") + this._showAll;
+    const sig =
+      ents.map((s) => s.entity_id + s.state + s.last_updated).join("|") +
+      `|${this._showAll}|${this._edit}|${[...this._hidden].join(",")}`;
     if (sig === this._sig) return;
     this._sig = sig;
     this._render(ents);
+  }
+
+  _rerender() {
+    this._sig = null;
+    this.hass = this._hass;
+  }
+
+  async _loadHidden() {
+    try {
+      const res = await this._hass.callWS({ type: "frontend/get_user_data", key: STORAGE_KEY });
+      if (Array.isArray(res?.value)) {
+        this._hidden = new Set(res.value);
+        this._rerender();
+      }
+    } catch (err) {
+      console.warn("homelab-updates-card: lecture des éléments masqués impossible", err);
+    }
+  }
+
+  async _toggleHidden(key) {
+    this._hidden.has(key) ? this._hidden.delete(key) : this._hidden.add(key);
+    this._rerender();
+    try {
+      await this._hass.callWS({
+        type: "frontend/set_user_data",
+        key: STORAGE_KEY,
+        value: [...this._hidden],
+      });
+    } catch (err) {
+      console.warn("homelab-updates-card: enregistrement impossible", err);
+    }
+  }
+
+  _isHidden(it) {
+    return this._hidden.has(it.entityId) || this._hidden.has(`group:${it.groupKey}`);
   }
 
   _item(s) {
@@ -113,18 +156,20 @@ class HomelabUpdatesCard extends HTMLElement {
   }
 
   _render(ents) {
-    const items = ents.map((s) => this._item(s));
+    const all = ents.map((s) => this._item(s));
+    const items = all.filter((i) => !this._isHidden(i));
+    const hiddenCount = all.length - items.length;
     const pending = items.filter((i) => i.state === "on");
-    const visible = this._showAll ? items : pending;
+    const visible = this._edit ? all : this._showAll ? items : pending;
 
     const groups = new Map();
     for (const it of visible) {
       if (!groups.has(it.groupKey))
-        groups.set(it.groupKey, { name: it.groupName, sub: it.groupSub, kind: it.kind, items: [] });
+        groups.set(it.groupKey, { key: it.groupKey, name: it.groupName, sub: it.groupSub, kind: it.kind, items: [] });
       groups.get(it.groupKey).items.push(it);
     }
     const sorted = [...groups.values()]
-      .map((g) => ({ ...g, pending: g.items.filter((i) => i.state === "on").length }))
+      .map((g) => ({ ...g, pending: g.items.filter((i) => i.state === "on" && !this._isHidden(i)).length }))
       .sort((a, b) => (b.pending > 0) - (a.pending > 0) || a.name.localeCompare(b.name));
     for (const g of sorted) {
       g.items.sort(
@@ -135,8 +180,14 @@ class HomelabUpdatesCard extends HTMLElement {
       );
     }
 
+    const eye = (key, hidden, disabled = false) =>
+      `<button class="eye ${hidden ? "off" : ""}" data-hide="${esc(key)}" ${disabled ? "disabled" : ""}
+         title="${hidden ? "Afficher" : "Masquer"}"><ha-icon icon="${hidden ? "mdi:eye-off-outline" : "mdi:eye-outline"}"></ha-icon></button>`;
+
     const row = (it) => {
       const on = it.state === "on";
+      const groupHidden = this._hidden.has(`group:${it.groupKey}`);
+      const hidden = this._isHidden(it);
       const bad = it.state !== "on" && it.state !== "off";
       const ag = age(it.since);
       const pill = on
@@ -148,33 +199,36 @@ class HomelabUpdatesCard extends HTMLElement {
         ? `<img src="${esc(it.picture)}" alt="">`
         : `<ha-icon icon="${KINDS[it.kind].icon}"></ha-icon>`;
       return `
-        <div class="row ${on ? "" : "dim"}" data-entity="${esc(it.entityId)}" tabindex="0">
+        <div class="row ${on ? "" : "dim"} ${this._edit && hidden ? "masked" : ""}" data-entity="${esc(it.entityId)}" tabindex="0">
           <div class="ico ${it.kind}">${icon}</div>
           <div class="txt">
             <div class="name">${esc(it.name)}</div>
             ${it.details.length ? `<div class="sub">${it.details.join('<span class="sep">·</span>')}</div>` : ""}
           </div>
-          ${pill}
+          ${this._edit ? eye(it.entityId, hidden, groupHidden) : pill}
         </div>`;
     };
 
     const group = (g) => `
-      <section>
+      <section class="${this._edit && this._hidden.has(`group:${g.key}`) ? "masked" : ""}">
         <header>
           <ha-icon class="gico ${g.kind}" icon="${KINDS[g.kind].icon}"></ha-icon>
           <div class="gtxt">
             <div class="gname">${esc(g.name)}</div>
             <div class="gsub">${g.kind === "ha" ? "Core, OS et add-ons" : esc(KINDS[g.kind].label) + (g.sub ? " · " + esc(g.sub) : "")}</div>
           </div>
-          ${g.pending ? `<span class="count">${g.pending}</span>` : ""}
+          ${this._edit
+            ? eye(`group:${g.key}`, this._hidden.has(`group:${g.key}`))
+            : g.pending ? `<span class="count">${g.pending}</span>` : ""}
         </header>
         ${g.items.map(row).join("")}
       </section>`;
 
     const n = pending.length;
+    const hint = watched(items.length) + (hiddenCount ? ` · ${hiddenCount} masqué${hiddenCount > 1 ? "s" : ""}` : "");
     const hero = n
-      ? `<div class="big">${n}</div><div><div class="title">${n > 1 ? "mises à jour disponibles" : "mise à jour disponible"}</div><div class="hint">${watched(items.length)}</div></div>`
-      : `<ha-icon class="okbig" icon="mdi:check-circle"></ha-icon><div><div class="title">Tout est à jour</div><div class="hint">${watched(items.length)}</div></div>`;
+      ? `<div class="big">${n}</div><div><div class="title">${n > 1 ? "mises à jour disponibles" : "mise à jour disponible"}</div><div class="hint">${hint}</div></div>`
+      : `<ha-icon class="okbig" icon="mdi:check-circle"></ha-icon><div><div class="title">Tout est à jour</div><div class="hint">${hint}</div></div>`;
 
     this.shadowRoot.innerHTML = `
       <style>${STYLE}</style>
@@ -182,20 +236,33 @@ class HomelabUpdatesCard extends HTMLElement {
         <div class="top">
           <div class="hero">${hero}</div>
           <div class="actions">
-            <button class="ghost" id="toggle">${this._showAll ? "Masquer les éléments à jour" : "Tout afficher"}</button>
-            <button id="refresh" title="Vérifier maintenant"><ha-icon icon="mdi:refresh"></ha-icon><span>Vérifier</span></button>
+            ${this._edit ? "" : `<button class="ghost" id="toggle">${this._showAll ? "Seulement les MAJ" : "Tout afficher"}</button>`}
+            <button class="ghost ${this._edit ? "active" : ""}" id="edit" title="Choisir ce qui est affiché">
+              <ha-icon icon="${this._edit ? "mdi:check" : "mdi:eye-settings-outline"}"></ha-icon><span>${this._edit ? "Terminé" : "Masquer"}</span></button>
+            ${this._edit ? "" : `<button id="refresh" title="Vérifier maintenant"><ha-icon icon="mdi:refresh"></ha-icon><span>Vérifier</span></button>`}
           </div>
         </div>
+        ${this._edit ? `<div class="editbar"><ha-icon icon="mdi:information-outline"></ha-icon>Cliquez sur l'œil pour masquer un élément, ou un groupe entier. Le choix est enregistré dans votre profil.</div>` : ""}
         ${sorted.length ? sorted.map(group).join("") : `<div class="empty">Rien à mettre à jour 🎉</div>`}
       </ha-card>`;
 
-    this.shadowRoot.getElementById("toggle").onclick = () => {
+    const $ = (id) => this.shadowRoot.getElementById(id);
+    if ($("toggle")) $("toggle").onclick = () => {
       this._showAll = !this._showAll;
-      this._sig = null;
-      this.hass = this._hass;
+      this._rerender();
     };
-    const btn = this.shadowRoot.getElementById("refresh");
-    btn.onclick = async () => {
+    $("edit").onclick = () => {
+      this._edit = !this._edit;
+      this._rerender();
+    };
+    this.shadowRoot.querySelectorAll("button.eye").forEach((b) => {
+      b.onclick = (e) => {
+        e.stopPropagation();
+        this._toggleHidden(b.dataset.hide);
+      };
+    });
+    const btn = $("refresh");
+    if (btn) btn.onclick = async () => {
       btn.classList.add("spin");
       try {
         await this._hass.callService("homelab_updates", "refresh", {});
@@ -212,7 +279,11 @@ class HomelabUpdatesCard extends HTMLElement {
             composed: true,
           })
         );
-      el.onclick = open;
+      el.onclick = () => {
+        if (!this._edit) return open();
+        const b = el.querySelector("button.eye");
+        if (b && !b.disabled) b.click();
+      };
       el.onkeydown = (e) => (e.key === "Enter" || e.key === " ") && open();
     });
   }
@@ -263,6 +334,17 @@ const STYLE = `
   .pill.old { background: rgba(219,68,55,.15); color: var(--error-color, #c62828); }
   .pill.ok  { background: transparent; color: var(--success-color, #2e7d32); }
   .pill.err { background: rgba(127,127,127,.15); color: var(--secondary-text-color); }
+  button.ghost.active { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color: transparent; }
+  button.eye { background: transparent; color: var(--primary-text-color); padding: 6px; border-radius: 50%; flex: none; }
+  button.eye:hover { background: rgba(127,127,127,.15); }
+  button.eye.off { color: var(--secondary-text-color); }
+  button.eye:disabled { opacity: .35; cursor: default; }
+  button.eye ha-icon { --mdc-icon-size: 22px; }
+  .masked .name, .masked .gname, .masked .sub, .masked .ico, .masked .gico { opacity: .4; text-decoration: line-through; }
+  .masked .ico, .masked .gico { text-decoration: none; }
+  .editbar { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 14px; border-radius: 10px; font-size: 13.5px;
+             background: rgba(3,169,244,.1); color: var(--primary-text-color); }
+  .editbar ha-icon { --mdc-icon-size: 18px; color: var(--primary-color); }
   .empty { padding: 32px; text-align: center; color: var(--secondary-text-color); font-size: 16px; }
   @media (max-width: 600px) { ha-card { padding: 14px; } .sub { white-space: normal; } }
 `;
