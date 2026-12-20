@@ -1,0 +1,89 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Homelab Updates",
+        "description": "Quelle source de mises à jour voulez-vous ajouter ?",
+        "menu_options": {
+          "proxmox": "Proxmox VE",
+          "portainer": "Docker (Portainer)",
+          "nextcloud": "Nextcloud",
+          "ssh": "Machine Linux (apt via SSH)"
+        }
+      },
+      "proxmox": {
+        "title": "Proxmox VE",
+        "description": "Jeton API Proxmox (Datacenter → Permissions → API Tokens).",
+        "data": {
+          "host": "Hôte (IP ou nom)",
+          "port": "Port",
+          "token_id": "ID du jeton (ex. homeassistant@pve!updates)",
+          "token_secret": "Secret du jeton",
+          "verify_ssl": "Vérifier le certificat SSL"
+        }
+      },
+      "portainer": {
+        "title": "Docker (Portainer)",
+        "description": "Clé API Portainer (Mon compte → Access tokens). Tous les environnements Docker sont analysés.",
+        "data": {
+          "url": "URL de Portainer (ex. https://192.168.1.10:9443)",
+          "api_key": "Clé API",
+          "verify_ssl": "Vérifier le certificat SSL"
+        }
+      },
+      "nextcloud": {
+        "title": "Nextcloud",
+        "description": "Compte administrateur + mot de passe d'application (Paramètres personnels → Sécurité).",
+        "data": {
+          "url": "URL de Nextcloud",
+          "username": "Utilisateur admin",
+          "password": "Mot de passe d'application",
+          "verify_ssl": "Vérifier le certificat SSL"
+        }
+      },
+      "ssh": {
+        "title": "Machine Linux (SSH)",
+        "description": "Exécute « apt list --upgradable » (aucun droit root requis). Mot de passe OU clé privée ; avec une clé, le champ mot de passe sert de passphrase.",
+        "data": {
+          "host": "Hôte (IP ou nom)",
+          "port": "Port",
+          "username": "Utilisateur",
+          "password": "Mot de passe / passphrase",
+          "private_key": "Clé privée (OpenSSH, optionnelle)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Connexion impossible (voir les logs).",
+      "invalid_auth": "Identifiants ou jeton refusés.",
+      "missing_credentials": "Renseignez un mot de passe ou une clé privée.",
+      "unknown": "Erreur inattendue."
+    },
+    "abort": {
+      "already_configured": "Cette source est déjà configurée."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Options",
+        "data": {
+          "scan_interval": "Intervalle de vérification (minutes)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "pending_updates": {
+        "name": "Mises à jour disponibles"
+      }
+    }
+  },
+  "services": {
+    "refresh": {
+      "name": "Vérifier maintenant",
+      "description": "Relance immédiatement la vérification de toutes les sources."
+    }
+  }
+}

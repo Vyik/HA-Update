@@ -1,0 +1,89 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Homelab Updates",
+        "description": "Which update source do you want to add?",
+        "menu_options": {
+          "proxmox": "Proxmox VE",
+          "portainer": "Docker (Portainer)",
+          "nextcloud": "Nextcloud",
+          "ssh": "Linux machine (apt over SSH)"
+        }
+      },
+      "proxmox": {
+        "title": "Proxmox VE",
+        "description": "Proxmox API token (Datacenter → Permissions → API Tokens).",
+        "data": {
+          "host": "Host (IP or name)",
+          "port": "Port",
+          "token_id": "Token ID (e.g. homeassistant@pve!updates)",
+          "token_secret": "Token secret",
+          "verify_ssl": "Verify SSL certificate"
+        }
+      },
+      "portainer": {
+        "title": "Docker (Portainer)",
+        "description": "Portainer API key (My account → Access tokens). All Docker environments are scanned.",
+        "data": {
+          "url": "Portainer URL (e.g. https://192.168.1.10:9443)",
+          "api_key": "API key",
+          "verify_ssl": "Verify SSL certificate"
+        }
+      },
+      "nextcloud": {
+        "title": "Nextcloud",
+        "description": "Admin account + app password (Personal settings → Security).",
+        "data": {
+          "url": "Nextcloud URL",
+          "username": "Admin user",
+          "password": "App password",
+          "verify_ssl": "Verify SSL certificate"
+        }
+      },
+      "ssh": {
+        "title": "Linux machine (SSH)",
+        "description": "Runs `apt list --upgradable` (no root needed). Password OR private key; with a key, the password field is the passphrase.",
+        "data": {
+          "host": "Host (IP or name)",
+          "port": "Port",
+          "username": "Username",
+          "password": "Password / passphrase",
+          "private_key": "Private key (OpenSSH, optional)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot connect (see logs).",
+      "invalid_auth": "Credentials or token rejected.",
+      "missing_credentials": "Provide a password or a private key.",
+      "unknown": "Unexpected error."
+    },
+    "abort": {
+      "already_configured": "This source is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Options",
+        "data": {
+          "scan_interval": "Check interval (minutes)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "pending_updates": {
+        "name": "Available updates"
+      }
+    }
+  },
+  "services": {
+    "refresh": {
+      "name": "Check now",
+      "description": "Immediately re-checks every source."
+    }
+  }
+}

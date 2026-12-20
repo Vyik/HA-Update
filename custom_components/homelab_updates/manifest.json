@@ -1,0 +1,12 @@
+{
+  "domain": "homelab_updates",
+  "name": "Homelab Updates",
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/",
+  "integration_type": "service",
+  "iot_class": "local_polling",
+  "requirements": ["asyncssh>=2.14.0"],
+  "version": "1.0.0"
+}

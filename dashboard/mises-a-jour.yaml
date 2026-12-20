@@ -1,0 +1,63 @@
+# Tableau de bord « Mises à jour »
+# Paramètres → Tableaux de bord → Ajouter → « Nouveau tableau de bord à partir de zéro »
+# puis ✏️ Modifier → ⋮ → Éditeur de configuration brute → coller ce fichier.
+#
+# Il liste TOUTES les entités update.* : celles de Homelab Updates (Proxmox, Docker,
+# Nextcloud, VM Linux) ET celles natives de HAOS (Core, OS, Supervisor, add-ons).
+title: Mises à jour
+views:
+  - title: Mises à jour
+    path: updates
+    icon: mdi:update
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Vue d'ensemble
+          - type: markdown
+            content: |
+              {% set all = states.update | list %}
+              {% set todo = all | selectattr('state', 'eq', 'on') | list %}
+              {% if todo | count == 0 %}
+              ## ✅ Tout est à jour
+              {% else %}
+              ## 🔔 {{ todo | count }} mise(s) à jour disponible(s)
+              {% endif %}
+              {{ all | count }} éléments surveillés.
+          - type: button
+            name: Vérifier maintenant
+            icon: mdi:refresh
+            show_state: false
+            tap_action:
+              action: perform-action
+              perform_action: homelab_updates.refresh
+      - type: grid
+        cards:
+          - type: heading
+            heading: À mettre à jour
+          - type: markdown
+            content: |
+              {% set todo = states.update | selectattr('state', 'eq', 'on') | sort(attribute='name') | list %}
+              {% if todo | count == 0 %}
+              Rien à faire 🎉
+              {% else %}
+              | Élément | Installé | Disponible |
+              |---|---|---|
+              {% for u in todo -%}
+              | **{{ u.name }}** | {{ u.attributes.installed_version }} | {{ u.attributes.latest_version }} |
+              {% endfor %}
+              {% endif %}
+      - type: grid
+        column_span: 2
+        cards:
+          - type: heading
+            heading: Tous les éléments surveillés
+          - type: markdown
+            content: |
+              | | Élément | Installé | Disponible |
+              |---|---|---|---|
+              {% for u in states.update | sort(attribute='name') -%}
+              | {{ '🔔' if u.state == 'on' else ('✅' if u.state == 'off' else '⚠️') }} | {{ u.name }} | {{ u.attributes.installed_version }} | {{ u.attributes.latest_version }} |
+              {% endfor %}
