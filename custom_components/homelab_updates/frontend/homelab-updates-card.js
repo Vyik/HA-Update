@@ -13,8 +13,8 @@ const STORAGE_KEY = "homelab_updates_hidden";
 // Logo « général » utilisé quand l'entité n'a pas d'image propre (ex. HA Core, OS, Supervisor).
 // Docker et Linux n'ont pas de logo officiel : on garde leur icône.
 const BRANDS = { ha: "homeassistant", proxmox: "proxmoxve", nextcloud: "nextcloud" };
-const brandLogo = (kind) =>
-  BRANDS[kind] ? `https://brands.home-assistant.io/${BRANDS[kind]}/icon.png` : null;
+const brandUrl = (domain) => `https://brands.home-assistant.io/${domain}/icon.png`;
+const brandLogo = (kind) => (BRANDS[kind] ? brandUrl(BRANDS[kind]) : null);
 
 const esc = (v) =>
   String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -109,6 +109,8 @@ class HomelabUpdatesCard extends HTMLElement {
 
   _item(s) {
     const a = s.attributes;
+    // Intégration d'origine (ex. esphome, hacs, hassio), comme dans Paramètres → Mises à jour
+    const platform = this._hass.entities?.[s.entity_id]?.platform;
     const kind = KINDS[a.kind] ? a.kind : "ha";
     let groupKey, groupName, groupSub;
     if (kind === "docker") {
@@ -152,7 +154,11 @@ class HomelabUpdatesCard extends HTMLElement {
       state: s.state,
       kind,
       name: a.title || a.friendly_name || s.entity_id,
-      picture: a.entity_picture || brandLogo(kind),
+      pictures: [
+        a.entity_picture,
+        platform && platform !== "homelab_updates" ? brandUrl(platform) : null,
+        brandLogo(kind),
+      ].filter((u, i, arr) => u && arr.indexOf(u) === i),
       since: a.update_since || s.last_changed,
       details,
       groupKey,
@@ -201,8 +207,8 @@ class HomelabUpdatesCard extends HTMLElement {
         : bad
         ? `<span class="pill err">indisponible</span>`
         : `<span class="pill ok"><ha-icon icon="mdi:check"></ha-icon>à jour</span>`;
-      const icon = it.picture
-        ? `<img src="${esc(it.picture)}" alt="" data-icon="${KINDS[it.kind].icon}" data-brand="${brandLogo(it.kind) || ""}">`
+      const icon = it.pictures.length
+        ? `<img src="${esc(it.pictures[0])}" alt="" data-icon="${KINDS[it.kind].icon}" data-next="${esc(it.pictures.slice(1).join(" "))}">`
         : `<ha-icon icon="${KINDS[it.kind].icon}"></ha-icon>`;
       return `
         <div class="row ${on ? "" : "dim"} ${this._edit && hidden ? "masked" : ""}" data-entity="${esc(it.entityId)}" tabindex="0">
@@ -223,7 +229,7 @@ class HomelabUpdatesCard extends HTMLElement {
             : `<ha-icon class="gico ${g.kind}" icon="${KINDS[g.kind].icon}"></ha-icon>`}
           <div class="gtxt">
             <div class="gname">${esc(g.name)}</div>
-            <div class="gsub">${g.kind === "ha" ? "Core, OS et add-ons" : esc(KINDS[g.kind].label) + (g.sub ? " · " + esc(g.sub) : "")}</div>
+            <div class="gsub">${g.kind === "ha" ? "Core, OS, add-ons et intégrations" : esc(KINDS[g.kind].label) + (g.sub ? " · " + esc(g.sub) : "")}</div>
           </div>
           ${this._edit
             ? eye(`group:${g.key}`, this._hidden.has(`group:${g.key}`))
@@ -256,9 +262,10 @@ class HomelabUpdatesCard extends HTMLElement {
 
     this.shadowRoot.querySelectorAll("img[data-icon]").forEach((img) => {
       img.onerror = () => {
-        const brand = img.dataset.brand;
-        if (brand && img.getAttribute("src") !== brand) {
-          img.setAttribute("src", brand); // 2e essai : logo général
+        const next = (img.dataset.next || "").split(" ").filter(Boolean);
+        if (next.length) {
+          img.dataset.next = next.slice(1).join(" ");
+          img.setAttribute("src", next[0]); // essai suivant
           return;
         }
         const ic = document.createElement("ha-icon");
